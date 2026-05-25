@@ -1,0 +1,155 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/**
+      - helm/**
+
+pr:
+  branches:
+    include:
+      - main
+
+variables:
+  # These are set in the pipeline UI as Library Variable Group "aks-microservice-vars"
+  # See README > Pipeline Setup for how to create them
+  - group: aks-microservice-vars
+  - name: IMAGE_NAME
+    value: aks-microservice
+  - name: HELM_RELEASE
+    value: aks-microservice
+  - name: HELM_NAMESPACE
+    value: default
+  - name: HELM_CHART_PATH
+    value: helm/aks-app
+
+stages:
+  # ── Stage 1: Build & Test ─────────────────────────────────────────────────
+  - stage: Build
+    displayName: "Build & Test"
+    jobs:
+      - job: BuildAndTest
+        displayName: "Build Go binary and run tests"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: GoTool@0
+            displayName: "Install Go 1.22"
+            inputs:
+              version: "1.22"
+
+          - script: |
+              cd app
+              go vet ./...
+              go test ./... -v -count=1
+            displayName: "Run go vet and tests"
+
+          - script: |
+              cd app
+              go build -o /dev/null .
+            displayName: "Verify build compiles"
+
+  # ── Stage 2: Docker build → push to ACR ──────────────────────────────────
+  - stage: Dockerize
+    displayName: "Build & Push Docker Image"
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: DockerBuildPush
+        displayName: "Build and push to ACR"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: AzureCLI@2
+            displayName: "ACR Login"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az acr login --name $(ACR_NAME)
+
+          - task: Docker@2
+            displayName: "Build Docker image"
+            inputs:
+              command: build
+              repository: "$(ACR_LOGIN_SERVER)/$(IMAGE_NAME)"
+              dockerfile: "app/Dockerfile"
+              buildContext: "app/"
+              tags: |
+                $(Build.BuildId)
+                latest
+
+          - task: Docker@2
+            displayName: "Push to ACR"
+            inputs:
+              command: push
+              repository: "$(ACR_LOGIN_SERVER)/$(IMAGE_NAME)"
+              tags: |
+                $(Build.BuildId)
+                latest
+
+  # ── Stage 3: Deploy to AKS via Helm ──────────────────────────────────────
+  - stage: Deploy
+    displayName: "Deploy to AKS"
+    dependsOn: Dockerize
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployToAKS
+        displayName: "Helm upgrade/install on AKS"
+        environment: "dev"
+        pool:
+          vmImage: ubuntu-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: "Get AKS credentials"
+                  inputs:
+                    azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az aks get-credentials \
+                        --resource-group $(RESOURCE_GROUP) \
+                        --name $(AKS_CLUSTER_NAME) \
+                        --overwrite-existing
+
+                - task: HelmDeploy@0
+                  displayName: "Helm upgrade/install"
+                  inputs:
+                    connectionType: None
+                    namespace: $(HELM_NAMESPACE)
+                    command: upgrade
+                    chartType: FilePath
+                    chartPath: $(HELM_CHART_PATH)
+                    releaseName: $(HELM_RELEASE)
+                    install: true
+                    waitForExecution: true
+                    arguments: >
+                      --set image.repository=$(ACR_LOGIN_SERVER)/$(IMAGE_NAME)
+                      --set image.tag=$(Build.BuildId)
+                      --set env.APP_VERSION=$(Build.BuildId)
+                      --timeout 5m0s
+
+                - task: AzureCLI@2
+                  displayName: "Verify rollout"
+                  inputs:
+                    azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      echo "Waiting for deployment rollout..."
+                      kubectl rollout status deployment/$(HELM_RELEASE)-aks-app \
+                        -n $(HELM_NAMESPACE) --timeout=3m
+
+                      echo "--- Pods ---"
+                      kubectl get pods -n $(HELM_NAMESPACE) -l app.kubernetes.io/name=aks-app
+
+                      echo "--- Service (External IP may take 1-2 min) ---"
+                      kubectl get svc -n $(HELM_NAMESPACE) $(HELM_RELEASE)-aks-app

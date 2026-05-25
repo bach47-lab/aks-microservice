@@ -1,0 +1,58 @@
+# Default values — overridden by the pipeline via --set flags
+
+replicaCount: 2
+
+image:
+  repository: ""          # set by pipeline: <acr>.azurecr.io/aks-microservice
+  tag: "latest"           # set by pipeline: $(Build.BuildId)
+  pullPolicy: IfNotPresent
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 8080
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+env:
+  APP_VERSION: "1.0.0"        # overridden by pipeline
+  SERVICE_NAME: "aks-microservice"
+  PORT: "8080"
+
+# Injected as a secret in the cluster (see README for setup)
+appInsightsConnectionString: ""
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+  initialDelaySeconds: 10
+  periodSeconds: 15
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: 8080
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  failureThreshold: 3
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+podAnnotations:
+  prometheus.io/scrape: "false"
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

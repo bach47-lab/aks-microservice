@@ -63,7 +63,7 @@ go version
 ## Step 1 — Clone and configure
 
 ```bash
-git clone https://github.com/yourusername/aks-microservice.git
+git clone https://github.com/bach47-lab/aks-microservice.git
 cd aks-microservice
 ```
 

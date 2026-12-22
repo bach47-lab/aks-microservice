@@ -118,18 +118,6 @@ resource "azurerm_network_security_group" "aks" {
     source_address_prefix      = "Internet"
     destination_address_prefix = "*"
   }
-
-  security_rule {
-    name                       = "deny-all-inbound"
-    priority                   = 4096
-    direction                  = "Inbound"
-    access                     = "Deny"
-    protocol                   = "*"
-    source_port_range          = "*"
-    destination_port_range     = "*"
-    source_address_prefix      = "*"
-    destination_address_prefix = "*"
-  }
 }
 
 resource "azurerm_network_security_group" "db" {
@@ -212,12 +200,12 @@ resource "azurerm_kubernetes_cluster" "main" {
   kubernetes_version  = var.kubernetes_version
 
   default_node_pool {
-    name                = "system"
-    node_count          = var.node_count
-    vm_size             = var.node_vm_size
-    vnet_subnet_id      = azurerm_subnet.aks.id
-    os_disk_size_gb     = 50
-    type                = "VirtualMachineScaleSets"
+    name            = "system"
+    node_count      = var.node_count
+    vm_size         = var.node_vm_size
+    vnet_subnet_id  = azurerm_subnet.aks.id
+    os_disk_size_gb = 50
+    type            = "VirtualMachineScaleSets"
 
     upgrade_settings {
       max_surge = "10%"

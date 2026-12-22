@@ -36,9 +36,9 @@ stages:
           vmImage: ubuntu-latest
         steps:
           - task: GoTool@0
-            displayName: "Install Go 1.22"
+            displayName: "Install Go 1.26"
             inputs:
-              version: "1.22"
+              version: "1.26"
 
           - script: |
               cd app

@@ -3,9 +3,8 @@
 
 project_name       = "aksdemo"
 environment        = "dev"
-location           = "westeurope"
-kubernetes_version = "1.29"
-node_count         = 2
-node_vm_size       = "Standard_B2s"
+location           = "francecentral"
+node_count         = 1
+node_vm_size       = "Standard_B2s_v2"
 db_admin_username  = "pgadmin"
 db_name            = "appdb"
